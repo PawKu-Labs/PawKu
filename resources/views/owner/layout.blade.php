@@ -29,6 +29,7 @@
             'mitra' => 'Mitra Usaha',
             'admin' => 'Admin PawKu',
             'super_admin' => 'Super Admin',
+            'dokter_hewan' => 'Dokter Hewan',
             default => 'Pemilik Kucing',
         };
     @endphp
@@ -100,6 +101,18 @@
                     <path d="M2 7h20v2a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0Z" />
                 </svg>
                 <span>Mitra Usaha</span>
+            </a>
+            <a href="{{ route('pengajuan_dokter.index') }}"
+                class="{{ request()->routeIs('pengajuan_dokter*') ? 'active' : '' }}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <path d="M11 2v2" />
+                    <path d="M5 2v2" />
+                    <path d="M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1" />
+                    <path d="M8 15a6 6 0 0 0 12 0v-3" />
+                    <circle cx="20" cy="10" r="2" />
+                </svg>
+                <span>Ajukan Dokter Hewan</span>
             </a>
         </nav>
 
