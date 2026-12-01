@@ -144,11 +144,84 @@
                 <div class="ps-box ps-lock">{{ $t['label'] }} ini belum menambahkan layanan.</div>
             @endforelse
             @if ($services->isNotEmpty())
-                <p style="font-size:12.5px; color:var(--ps-muted); margin:8px 2px 0;">
-                    Pemesanan layanan saat ini tersedia lewat aplikasi PawKu.
-                </p>
+                @if ($shop->mitra_type === 'PAW_HEALTH')
+                    <div style="margin-top:14px;">
+                        @if ($loggedIn)
+                            <a href="{{ route('owner.bookings.create', $shop->id) }}" class="ps-action"
+                                style="background:var(--ps-primary); color:#fff; padding:11px 20px; border-radius:12px; display:inline-flex; align-items:center; gap:8px; font-weight:700; text-decoration:none;">
+                                📅 Booking Konsultasi &amp; Pilih Dokter
+                            </a>
+                        @else
+                            <div class="ps-box ps-lock">
+                                🔒 <a href="{{ route('login') }}" style="color:var(--ps-primary); font-weight:700;">Masuk</a>
+                                untuk booking konsultasi dan memilih dokter hewan.
+                            </div>
+                        @endif
+                    </div>
+                @else
+                    <p style="font-size:12.5px; color:var(--ps-muted); margin:8px 2px 0;">
+                        Pemesanan layanan saat ini tersedia lewat aplikasi PawKu.
+                    </p>
+                @endif
             @endif
         </div>
+
+        {{-- ---------- DOKTER HEWAN (khusus PAW_HEALTH) ---------- --}}
+        @if ($shop->mitra_type === 'PAW_HEALTH')
+            <div class="ps-section" id="dokter">
+                <h2 class="ps-h2">Dokter Hewan</h2>
+                @if ($doctors->isEmpty())
+                    <div class="ps-box ps-lock">Belum ada dokter aktif yang tersedia di klinik ini.</div>
+                @else
+                    <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:12px;">
+                        @foreach ($doctors as $doc)
+                            <div class="ps-box" style="display:flex; flex-direction:column; gap:10px; padding:14px;">
+                                <div style="display:flex; gap:12px; align-items:center;">
+                                    <div style="width:48px; height:48px; border-radius:50%; overflow:hidden; background:#eef7f2; display:flex; align-items:center; justify-content:center; flex-shrink:0; font-weight:800; color:var(--ps-primary);">
+                                        @if (!empty($doc->avatar_url))
+                                            <img src="{{ $doc->avatar_url }}" alt="{{ $doc->display_name }}" style="width:100%; height:100%; object-fit:cover;">
+                                        @else
+                                            🩺
+                                        @endif
+                                    </div>
+                                    <div style="min-width:0; flex:1;">
+                                        <div style="font-weight:700; font-size:14.5px;">{{ $doc->full_display_name }}</div>
+                                        @if ($doc->specialization)
+                                            <div style="font-size:12.5px; color:var(--ps-primary); font-weight:600;">{{ $doc->specialization }}</div>
+                                        @endif
+                                        <div style="font-size:12px; color:var(--ps-muted); margin-top:2px;">
+                                            @if ($doc->experience_years !== null)
+                                                {{ $doc->experience_years }} thn pengalaman
+                                            @endif
+                                            @if ($doc->avg_rating !== null)
+                                                · ★ {{ number_format($doc->avg_rating, 1) }} ({{ $doc->review_count }})
+                                            @endif
+                                        </div>
+                                    </div>
+                                </div>
+                                @if ($doc->schedules->isNotEmpty())
+                                    <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                                        @foreach ($doc->schedules->take(4) as $sch)
+                                            <span style="font-size:11.5px; background:#f1f5f9; padding:3px 8px; border-radius:999px; color:#334155;">
+                                                {{ $sch->day_label }} {{ $sch->time_label }}
+                                            </span>
+                                        @endforeach
+                                    </div>
+                                @else
+                                    <div style="font-size:12px; color:var(--ps-muted);">Jadwal praktik belum diatur.</div>
+                                @endif
+                                @if ($loggedIn && $doc->has_schedule)
+                                    <a href="{{ route('owner.bookings.create', ['mitra' => $shop->id, 'doctor_id' => $doc->user_id]) }}"
+                                        style="margin-top:auto; text-align:center; font-size:12.5px; font-weight:700; color:var(--ps-primary); background:#eef7f2; padding:8px 12px; border-radius:10px; text-decoration:none;">
+                                        Pilih Dokter Ini →
+                                    </a>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+        @endif
 
         {{-- ---------- ULASAN ---------- --}}
         <div class="ps-section" id="ulasan">

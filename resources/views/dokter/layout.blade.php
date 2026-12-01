@@ -29,11 +29,8 @@
         $name = $sp['full_name'] ?? $sp['username'] ?? ($su['email'] ?? 'Dokter');
         $email = $su['email'] ?? '';
 
-        // Konteks klinik aktif (hasil dari tabel mitra_members). Ganti dengan data asli.
-        $clinics = session('dokter.clinics', [
-            ['id' => 1, 'name' => 'Klinik PAW_HEALTH Batam Center'],
-            ['id' => 2, 'name' => 'Klinik PAW_HEALTH Nagoya'],
-        ]);
+        // Konteks klinik aktif (hasil dari tabel mitra_members).
+        $clinics = session('dokter.clinics', []);
         $activeClinic = session('dokter.active_clinic', $clinics[0]['id'] ?? null);
 
         // pending | verified | rejected  (kolom verification_status di mitra_members)
@@ -87,7 +84,11 @@
                 <span>Rekam Medis Saya</span>
             </a>
 
-            <div class="menu-label">Akun</div>
+            <div class="menu-label">Akun &amp; Kemitraan</div>
+            <a href="{{ route('dokter.klinik') }}" class="{{ request()->routeIs('dokter.klinik*') ? 'active' : '' }}">
+                <i class="fa-solid fa-hospital"></i>
+                <span>Kemitraan Klinik</span>
+            </a>
             <a href="{{ route('dokter.profil') }}" class="{{ request()->routeIs('dokter.profil*') ? 'active' : '' }}">
                 <i class="fa-solid fa-id-card"></i>
                 <span>Profil Praktik</span>

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\VetClinicService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -259,6 +260,10 @@ class AdminMitraController extends Controller
 
         $data = $request->validate([
             'status' => ['required', 'in:dikonfirmasi,ditolak,dilayani,selesai'],
+            'admin_comment' => ['required_if:status,ditolak', 'nullable', 'string', 'max:500'],
+        ], [
+            'admin_comment.required_if' => 'Alasan penolakan wajib diisi agar pemilik kucing mengetahui penyebabnya.',
+            'admin_comment.max' => 'Alasan atau komentar maksimal 500 karakter.',
         ]);
 
         $row = $this->findBooking($booking, (string) $clinic->id);
@@ -274,13 +279,19 @@ class AdminMitraController extends Controller
             return back()->with('error', 'Pilih dokter terlebih dahulu sebelum booking dilayani.');
         }
 
+        $payload = ['status' => $data['status']];
+        $comment = trim((string) ($data['admin_comment'] ?? ''));
+        if ($comment !== '') {
+            $payload['admin_comment'] = $comment;
+        }
+
         try {
-            $affected = $this->writeAsUser($request, function () use ($row, $data) {
+            $affected = $this->writeAsUser($request, function () use ($row, $payload) {
                 // Syarat status lama mencegah dua klik / dua admin saling menimpa.
                 return DB::table('bookings')
                     ->where('id', $row->id)
                     ->where('status', $row->status)
-                    ->update(['status' => $data['status']]);
+                    ->update($payload);
             });
         } catch (\Throwable $e) {
             report($e);
@@ -310,6 +321,10 @@ class AdminMitraController extends Controller
         $row = $this->findBooking($booking, (string) $clinic->id);
         abort_if(! $row, 404);
 
+        if (! empty($row->assigned_doctor_id)) {
+            return back()->with('error', 'Dokter pilihan pemilik kucing tidak dapat diganti. Jika dokter berhalangan, tolak booking dengan alasan yang jelas.');
+        }
+
         if (! in_array($row->status, self::ASSIGNABLE, true)) {
             return back()->with('error', 'Dokter hanya bisa dipilih untuk booking yang masih berjalan.');
         }
@@ -336,6 +351,99 @@ class AdminMitraController extends Controller
             : 'Booking diteruskan ke '.($doctorName ?: 'dokter terpilih').'.');
     }
 
+    /** Halaman manajemen dokter & kemitraan untuk admin klinik. */
+    public function doctors(Request $request, string $mitra): View
+    {
+        [$clinic, $clinics] = $this->resolveClinic($request, $mitra);
+        $q = mb_substr(trim((string) $request->query('q', '')), 0, 100);
+
+        $relations = $this->safe(fn () => VetClinicService::clinicDoctorRelations((string) $clinic->id), collect());
+        $catalog = $this->safe(fn () => VetClinicService::verifiedDoctorsCatalog($q, (string) $clinic->id), collect());
+
+        return view('mitra.admin_mitra.dokter', [
+            'clinic' => $clinic,
+            'clinics' => $clinics,
+            'relations' => $relations,
+            'catalog' => $catalog,
+            'q' => $q,
+        ]);
+    }
+
+    public function doctorInvite(Request $request, string $mitra): RedirectResponse
+    {
+        [$clinic] = $this->resolveClinic($request, $mitra);
+        $userId = (string) $request->session()->get('supabase.user.id');
+
+        $data = $request->validate([
+            'doctor_id' => ['required', 'uuid'],
+            'request_message' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        try {
+            VetClinicService::inviteDoctorToClinic(
+                $userId,
+                (string) $clinic->id,
+                strtolower($data['doctor_id']),
+                $data['request_message'] ?? null
+            );
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            report($e);
+
+            return back()->with('error', 'Gagal mengirim undangan dokter. Coba lagi.');
+        }
+
+        return back()->with('success', 'Undangan bergabung berhasil dikirim ke dokter.');
+    }
+
+    public function doctorRespond(Request $request, string $mitra, string $member): RedirectResponse
+    {
+        [$clinic] = $this->resolveClinic($request, $mitra);
+        $userId = (string) $request->session()->get('supabase.user.id');
+
+        $data = $request->validate([
+            'action' => ['required', 'in:accept,reject'],
+        ]);
+
+        try {
+            $newStatus = VetClinicService::respondDoctorApplication(
+                $userId,
+                (string) $clinic->id,
+                strtolower($member),
+                $data['action']
+            );
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            report($e);
+
+            return back()->with('error', 'Gagal memproses pengajuan dokter. Coba lagi.');
+        }
+
+        return back()->with('success', $newStatus === 'active'
+            ? 'Pengajuan dokter diterima.'
+            : 'Pengajuan dokter ditolak.');
+    }
+
+    public function doctorRemove(Request $request, string $mitra, string $member): RedirectResponse
+    {
+        [$clinic] = $this->resolveClinic($request, $mitra);
+        $userId = (string) $request->session()->get('supabase.user.id');
+
+        try {
+            VetClinicService::removeDoctorFromClinic($userId, (string) $clinic->id, strtolower($member));
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            report($e);
+
+            return back()->with('error', 'Gagal melepas relasi dokter. Coba lagi.');
+        }
+
+        return back()->with('success', 'Relasi dokter berhasil diperbarui.');
+    }
+
     // ---------------------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------------------
@@ -353,6 +461,7 @@ class AdminMitraController extends Controller
                 'b.queue_number',
                 'b.status',
                 'b.notes',
+                'b.admin_comment',
                 'b.service_name',
                 'b.slot_date',
                 'b.slot_start_time',

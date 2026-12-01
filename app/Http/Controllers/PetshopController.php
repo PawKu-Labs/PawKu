@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\MitraDisplay;
+use App\Support\VetClinicService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -115,9 +116,15 @@ class PetshopController extends Controller
             $reviews = $this->prepareReviews($rows, $sort);
         }
 
+        $doctors = collect();
+        if ($shop->mitra_type === 'PAW_HEALTH') {
+            $doctors = $this->safe(fn () => VetClinicService::activeDoctorsForClinic((string) $shop->id), collect());
+        }
+
         return view('petshops.show', [
             'shop' => $shop,
             'services' => $services,
+            'doctors' => $doctors,
             'avg' => $avg,
             'reviewCount' => $reviewCount,
             'hours' => $hours,

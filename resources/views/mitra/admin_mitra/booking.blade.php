@@ -87,6 +87,12 @@
                                 <div class="val" style="font-weight:400">{{ \Illuminate\Support\Str::limit($b->notes, 120) }}</div>
                             </div>
                         @endif
+                        @if (!empty($b->admin_comment))
+                            <div>
+                                <div class="lbl">Catatan klinik</div>
+                                <div class="val" style="font-weight:400; color:#b91c1c;">{{ \Illuminate\Support\Str::limit($b->admin_comment, 120) }}</div>
+                            </div>
+                        @endif
                     </div>
 
                     {{-- Langkah progres (hanya booking yang berjalan / selesai) --}}
@@ -107,28 +113,30 @@
 
                             @if ($hasDoctor)
                                 <span class="doc-now">🩺 {{ $b->doctor_name ?? 'Dokter terpilih' }}</span>
+                                <div class="act-note" style="margin-top:6px;">
+                                    Dokter dipilih oleh pemilik kucing dan tidak dapat diganti. Jika dokter berhalangan, tolak booking dengan alasan yang jelas.
+                                </div>
                             @else
                                 <span class="doc-none">⚠️ Belum ada dokter</span>
-                            @endif
-
-                            @if (in_array($s, $assignable, true))
-                                <form method="POST"
-                                    action="{{ route('admin_mitra.booking.dokter', ['mitra' => $clinic->id, 'booking' => $b->id]) }}"
-                                    class="doc-form"
-                                    data-confirm="doctor" data-cat="{{ $cat }}">
-                                    @csrf
-                                    <select name="doctor_id" class="select" @disabled($doctors->isEmpty())>
-                                        <option value="">— Pilih dokter —</option>
-                                        @foreach ($doctors as $d)
-                                            <option value="{{ $d->user_id }}" @selected($b->assigned_doctor_id === $d->user_id)>
-                                                {{ $d->full_name ?? $d->username }}@if ($d->specialization) ({{ $d->specialization }})@endif
-                                            </option>
-                                        @endforeach
-                                    </select>
-                                    <button type="submit" class="btn btn-outline" @disabled($doctors->isEmpty())>
-                                        {{ $hasDoctor ? 'Ganti dokter' : 'Teruskan ke dokter' }}
-                                    </button>
-                                </form>
+                                @if (in_array($s, $assignable, true))
+                                    <form method="POST"
+                                        action="{{ route('admin_mitra.booking.dokter', ['mitra' => $clinic->id, 'booking' => $b->id]) }}"
+                                        class="doc-form"
+                                        data-confirm="doctor" data-cat="{{ $cat }}">
+                                        @csrf
+                                        <select name="doctor_id" class="select" @disabled($doctors->isEmpty())>
+                                            <option value="">— Pilih dokter —</option>
+                                            @foreach ($doctors as $d)
+                                                <option value="{{ $d->user_id }}" @selected($b->assigned_doctor_id === $d->user_id)>
+                                                    {{ $d->full_name ?? $d->username }}@if ($d->specialization) ({{ $d->specialization }})@endif
+                                                </option>
+                                            @endforeach
+                                        </select>
+                                        <button type="submit" class="btn btn-outline" @disabled($doctors->isEmpty())>
+                                            Teruskan ke dokter
+                                        </button>
+                                    </form>
+                                @endif
                             @endif
                         </div>
 
@@ -257,7 +265,10 @@
                 cfg = { title: form.dataset.title, text: form.dataset.text, ok: form.dataset.ok, icon: form.dataset.icon || 'question', color: form.dataset.color || ORANGE };
             }
 
-            Swal.fire({
+            const statusInput = form.querySelector('input[name="status"]');
+            const isReject = statusInput && statusInput.value === 'ditolak';
+
+            const swalOpts = {
                 title: cfg.title,
                 text: cfg.text,
                 icon: cfg.icon,
@@ -268,8 +279,32 @@
                 confirmButtonText: cfg.ok,
                 cancelButtonText: 'Batal',
                 reverseButtons: true,
-            }).then(function (result) {
+            };
+
+            if (isReject) {
+                swalOpts.input = 'textarea';
+                swalOpts.inputLabel = 'Alasan penolakan (wajib diisi)';
+                swalOpts.inputPlaceholder = 'Contoh: Dokter yang dipilih sedang berhalangan pada jam tersebut...';
+                swalOpts.inputAttributes = { maxlength: 500 };
+                swalOpts.inputValidator = function (value) {
+                    if (!value || value.trim().length < 3) {
+                        return 'Berikan alasan penolakan minimal 3 karakter.';
+                    }
+                };
+            }
+
+            Swal.fire(swalOpts).then(function (result) {
                 if (result.isConfirmed) {
+                    if (isReject) {
+                        let commentInput = form.querySelector('input[name="admin_comment"]');
+                        if (!commentInput) {
+                            commentInput = document.createElement('input');
+                            commentInput.type = 'hidden';
+                            commentInput.name = 'admin_comment';
+                            form.appendChild(commentInput);
+                        }
+                        commentInput.value = (result.value || '').trim();
+                    }
                     form.dataset.confirmed = '1';
                     form.submit();
                 }

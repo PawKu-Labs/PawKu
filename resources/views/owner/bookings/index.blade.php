@@ -231,6 +231,11 @@
                                     @if ($b->time_label) · {{ $b->time_label }} @endif
                                 </div>
                             @endif
+                            @if ($b->doctor_display)
+                                <div class="bk-meta" style="color:var(--primary); font-weight:600;">
+                                    🩺 {{ $b->doctor_display }}@if ($b->doctor_specialization) · {{ $b->doctor_specialization }}@endif
+                                </div>
+                            @endif
                             @if ($b->queue_number)
                                 <div class="bk-meta">Antrian #{{ $b->queue_number }}</div>
                             @endif
@@ -243,6 +248,11 @@
                             @if ($b->notes)
                                 <div class="bk-note">“{{ $b->notes }}”</div>
                             @endif
+                            @if (!empty($b->admin_comment))
+                                <div class="bk-meta" style="margin-top:8px; padding:8px 10px; border-radius:8px; background:#fef2f2; color:#991b1b;">
+                                    💬 Catatan Klinik: {{ $b->admin_comment }}
+                                </div>
+                            @endif
                             @if ($b->created_label)
                                 <div class="bk-meta" style="font-size:11.5px; margin-top:8px;">Dibuat {{ $b->created_label }}</div>
                             @endif
@@ -253,6 +263,15 @@
                         <span class="bk-badge bk-{{ $b->status_tone }}">{{ $b->status_label }}</span>
                         @if ($b->price_label)
                             <span class="bk-price">{{ $b->price_label }}</span>
+                        @endif
+                        @if ($b->status === 'menunggu')
+                            <form method="POST" action="{{ route('owner.bookings.cancel', $b->id) }}"
+                                onsubmit="return confirm('Batalkan booking ini?')">
+                                @csrf
+                                <button type="submit" class="btn btn-outline" style="font-size:12px; padding:6px 12px; color:#b91c1c; border-color:#fecaca;">
+                                    Batalkan
+                                </button>
+                            </form>
                         @endif
                     </div>
                 </div>

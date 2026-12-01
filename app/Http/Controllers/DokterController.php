@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\MitraDisplay;
+use App\Support\VetClinicService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -31,8 +33,15 @@ class DokterController extends Controller
 
     // ─── Dashboard ───────────────────────────────────────────────────
 
-    public function dashboard(Request $request): View
+    public function dashboard(Request $request): View|RedirectResponse
     {
+        $clinics = $this->clinicsOf($request);
+        if ($clinics->isEmpty()) {
+            return redirect()
+                ->route('dokter.klinik')
+                ->with('info', 'Anda belum terhubung dengan klinik aktif. Ajukan bergabung ke klinik atau terima undangan yang masuk.');
+        }
+
         [$membership, $clinic, $clinics] = $this->resolveDoctor($request);
 
         $now = Carbon::now(self::TZ);
@@ -879,6 +888,7 @@ class DokterController extends Controller
             ->join('mitras as m', 'm.id', '=', 'mm.mitra_id')
             ->where('mm.user_id', $userId)
             ->where('mm.member_role', 'dokter')
+            ->where('mm.membership_status', 'active')
             ->where('mm.is_active', true)
             ->where('m.id', strtolower($data['clinic_id']))
             ->where('m.status', 'approved')
@@ -892,6 +902,372 @@ class DokterController extends Controller
         $request->session()->put('dokter.active_clinic', strtolower($data['clinic_id']));
 
         return back()->with('success', 'Klinik aktif diganti.');
+    }
+
+    // ─── Kemitraan Klinik & Jadwal Praktik ───────────────────────────
+
+    public function klinik(Request $request): View
+    {
+        $userId = $this->ensureDoctorRole($request);
+        $q = mb_substr(trim((string) $request->query('q', '')), 0, 100);
+
+        $vetProfile = $this->safe(fn () => DB::table('vet_profiles')
+            ->where('user_id', $userId)
+            ->first(), null);
+
+        $relations = $this->safe(fn () => DB::table('mitra_members as mm')
+            ->join('mitras as m', 'm.id', '=', 'mm.mitra_id')
+            ->where('mm.user_id', $userId)
+            ->where('mm.member_role', 'dokter')
+            ->select([
+                'mm.id',
+                'mm.mitra_id',
+                'mm.initiated_by',
+                'mm.membership_status',
+                'mm.verification_status',
+                'mm.is_active',
+                'mm.request_message',
+                'mm.created_at',
+                'mm.responded_at',
+                'm.name as mitra_name',
+                'm.address as mitra_address',
+                'm.phone_number as mitra_phone',
+                'm.logo_url',
+                'm.photo_url',
+                'm.description as mitra_description',
+            ])
+            ->orderByDesc('mm.created_at')
+            ->get(), collect());
+
+        $invitations = $relations->filter(fn ($r) => $r->initiated_by === 'mitra' && $r->membership_status === 'invited')->values();
+        $applications = $relations->filter(fn ($r) => $r->initiated_by === 'dokter')->values();
+        $activeClinics = $relations->filter(fn ($r) => $r->membership_status === 'active' && (bool) $r->is_active)->values();
+
+        $catalogQuery = DB::table('mitras as m')
+            ->leftJoin('mitra_members as mm', function ($j) use ($userId) {
+                $j->on('mm.mitra_id', '=', 'm.id')
+                    ->where('mm.user_id', $userId)
+                    ->where('mm.member_role', 'dokter');
+            })
+            ->where('m.mitra_type', 'PAW_HEALTH')
+            ->where('m.status', 'approved');
+
+        if ($q !== '') {
+            $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\%', '\_'], $q).'%';
+            $catalogQuery->where(function ($w) use ($like) {
+                $w->where('m.name', 'ilike', $like)
+                    ->orWhere('m.address', 'ilike', $like);
+            });
+        }
+
+        $catalog = $this->safe(fn () => $catalogQuery
+            ->select([
+                'm.id',
+                'm.name',
+                'm.address',
+                'm.phone_number',
+                'm.logo_url',
+                'm.photo_url',
+                'm.description',
+                'mm.id as membership_id',
+                'mm.membership_status',
+                'mm.initiated_by',
+            ])
+            ->orderBy('m.name')
+            ->limit(24)
+            ->get(), collect());
+
+        $schedules = $this->safe(fn () => DB::table('vet_schedules as vs')
+            ->join('mitras as m', 'm.id', '=', 'vs.mitra_id')
+            ->where('vs.vet_id', $userId)
+            ->where('vs.is_active', true)
+            ->select([
+                'vs.id',
+                'vs.mitra_id',
+                'vs.day_of_week',
+                'vs.start_time',
+                'vs.end_time',
+                'm.name as mitra_name',
+            ])
+            ->orderBy('m.name')
+            ->orderBy('vs.day_of_week')
+            ->orderBy('vs.start_time')
+            ->get()
+            ->map(function (object $s): object {
+                $s->day_label = MitraDisplay::dayName((int) $s->day_of_week);
+                $s->time_label = substr((string) $s->start_time, 0, 5).' – '.substr((string) $s->end_time, 0, 5);
+
+                return $s;
+            }), collect());
+
+        // Sinkronkan session klinik aktif jika dokter sudah punya minimal satu klinik aktif
+        $clinics = $this->clinicsOf($request);
+        if ($clinics->isNotEmpty()) {
+            $activeClinicId = strtolower((string) $request->session()->get('dokter.active_clinic', ''));
+            $entry = $clinics->first(fn ($c) => strtolower((string) $c->id) === $activeClinicId) ?? $clinics->first();
+            $this->syncLayoutSession($request, $clinics, (object) ['id' => $entry->id, 'name' => $entry->name], (object) ['verification_status' => $entry->verification_status]);
+        } else {
+            $request->session()->put('dokter.clinics', []);
+            $request->session()->put('dokter.verification', ($vetProfile->application_status ?? '') === 'approved' ? 'verified' : 'pending');
+        }
+
+        return view('dokter.klinik', [
+            'vetProfile' => $vetProfile,
+            'invitations' => $invitations,
+            'applications' => $applications,
+            'activeClinics' => $activeClinics,
+            'relations' => $relations,
+            'catalog' => $catalog,
+            'schedules' => $schedules,
+            'q' => $q,
+        ]);
+    }
+
+    public function klinikApply(Request $request): RedirectResponse
+    {
+        $userId = $this->ensureDoctorRole($request);
+
+        $data = $request->validate([
+            'mitra_id' => ['required', 'uuid'],
+            'request_message' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        $mitraId = strtolower($data['mitra_id']);
+        $message = trim((string) ($data['request_message'] ?? '')) ?: null;
+
+        $vetProfile = DB::table('vet_profiles')
+            ->where('user_id', $userId)
+            ->first(['application_status', 'str_number', 'sip_number', 'specialization']);
+
+        if (! $vetProfile || $vetProfile->application_status !== 'approved') {
+            return back()->with('error', 'Profil praktik Anda harus disetujui admin PawKu terlebih dahulu sebelum mengajukan diri ke klinik.');
+        }
+
+        $clinicExists = DB::table('mitras')
+            ->where('id', $mitraId)
+            ->where('mitra_type', 'PAW_HEALTH')
+            ->where('status', 'approved')
+            ->exists();
+
+        if (! $clinicExists) {
+            return back()->with('error', 'Klinik tidak ditemukan atau belum aktif.');
+        }
+
+        try {
+            VetClinicService::writeAsUser($userId, function () use ($userId, $mitraId, $message, $vetProfile) {
+                $existing = DB::table('mitra_members')
+                    ->where('mitra_id', $mitraId)
+                    ->where('user_id', $userId)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($existing) {
+                    if ($existing->membership_status === 'active') {
+                        throw new \RuntimeException('Anda sudah bergabung aktif di klinik ini.');
+                    }
+                    if ($existing->membership_status === 'pending') {
+                        throw new \RuntimeException('Anda sudah memiliki pengajuan pending ke klinik ini.');
+                    }
+                    if ($existing->membership_status === 'invited') {
+                        throw new \RuntimeException('Klinik ini sudah mengundang Anda. Silakan terima undangan pada daftar undangan.');
+                    }
+
+                    DB::table('mitra_members')->where('id', $existing->id)->delete();
+                }
+
+                DB::table('mitra_members')->insert([
+                    'id' => Str::uuid()->toString(),
+                    'mitra_id' => $mitraId,
+                    'user_id' => $userId,
+                    'member_role' => 'dokter',
+                    'str_number' => $vetProfile->str_number,
+                    'sip_number' => $vetProfile->sip_number,
+                    'specialization' => $vetProfile->specialization,
+                    'verification_status' => 'pending',
+                    'invited_by' => $userId,
+                    'initiated_by' => 'dokter',
+                    'membership_status' => 'pending',
+                    'request_message' => $message,
+                    'is_active' => false,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            });
+        } catch (\RuntimeException $e) {
+            return back()->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            report($e);
+
+            return back()->with('error', $this->friendlyDbError($e));
+        }
+
+        return back()->with('success', 'Pengajuan bergabung berhasil dikirim ke klinik.');
+    }
+
+    public function klinikRespond(Request $request, string $member): RedirectResponse
+    {
+        abort_unless(Str::isUuid($member), 404);
+        $userId = $this->ensureDoctorRole($request);
+
+        $data = $request->validate([
+            'action' => ['required', 'in:accept,reject'],
+        ]);
+
+        $row = DB::table('mitra_members')
+            ->where('id', strtolower($member))
+            ->where('user_id', $userId)
+            ->where('member_role', 'dokter')
+            ->first();
+
+        abort_if(! $row, 404);
+
+        if ($row->membership_status !== 'invited') {
+            return back()->with('error', 'Undangan ini sudah diproses sebelumnya.');
+        }
+
+        $newStatus = $data['action'] === 'accept' ? 'active' : 'rejected';
+
+        if ($newStatus === 'active') {
+            $approved = DB::table('vet_profiles')
+                ->where('user_id', $userId)
+                ->where('application_status', 'approved')
+                ->exists();
+            if (! $approved) {
+                return back()->with('error', 'Profil praktik Anda harus disetujui admin PawKu terlebih dahulu sebelum menerima undangan.');
+            }
+        }
+
+        try {
+            VetClinicService::writeAsUser($userId, function () use ($row, $newStatus) {
+                DB::table('mitra_members')
+                    ->where('id', $row->id)
+                    ->where('membership_status', 'invited')
+                    ->update([
+                        'membership_status' => $newStatus,
+                        'updated_at' => now(),
+                    ]);
+            });
+        } catch (\Throwable $e) {
+            report($e);
+
+            return back()->with('error', $this->friendlyDbError($e));
+        }
+
+        return back()->with('success', $newStatus === 'active'
+            ? 'Undangan diterima! Anda sekarang aktif bergabung dengan klinik.'
+            : 'Undangan klinik ditolak.');
+    }
+
+    public function klinikLeave(Request $request, string $member): RedirectResponse
+    {
+        abort_unless(Str::isUuid($member), 404);
+        $userId = $this->ensureDoctorRole($request);
+
+        $row = DB::table('mitra_members')
+            ->where('id', strtolower($member))
+            ->where('user_id', $userId)
+            ->where('member_role', 'dokter')
+            ->first();
+
+        abort_if(! $row, 404);
+
+        if (! in_array($row->membership_status, ['pending', 'active'], true)) {
+            return back()->with('error', 'Relasi ini tidak dapat dibatalkan atau dilepas.');
+        }
+
+        try {
+            VetClinicService::writeAsUser($userId, function () use ($row) {
+                DB::table('mitra_members')
+                    ->where('id', $row->id)
+                    ->update([
+                        'membership_status' => 'removed',
+                        'updated_at' => now(),
+                    ]);
+            });
+        } catch (\Throwable $e) {
+            report($e);
+
+            return back()->with('error', $this->friendlyDbError($e));
+        }
+
+        return back()->with('success', $row->membership_status === 'pending'
+            ? 'Pengajuan bergabung dibatalkan.'
+            : 'Anda telah keluar dari klinik tersebut.');
+    }
+
+    public function scheduleStore(Request $request): RedirectResponse
+    {
+        $userId = $this->ensureDoctorRole($request);
+
+        $data = $request->validate([
+            'mitra_id' => ['required', 'uuid'],
+            'day_of_week' => ['required', 'integer', 'min:0', 'max:6'],
+            'start_time' => ['required', 'date_format:H:i'],
+            'end_time' => ['required', 'date_format:H:i', 'after:start_time'],
+        ], [
+            'end_time.after' => 'Jam selesai harus lebih besar dari jam mulai.',
+        ]);
+
+        $mitraId = strtolower($data['mitra_id']);
+
+        $isActiveMember = DB::table('mitra_members')
+            ->where('mitra_id', $mitraId)
+            ->where('user_id', $userId)
+            ->where('member_role', 'dokter')
+            ->where('membership_status', 'active')
+            ->where('is_active', true)
+            ->exists();
+
+        if (! $isActiveMember) {
+            return back()->with('error', 'Anda belum menjadi dokter aktif di klinik tersebut.');
+        }
+
+        try {
+            VetClinicService::writeAsUser($userId, function () use ($userId, $mitraId, $data) {
+                DB::table('vet_schedules')->insert([
+                    'id' => Str::uuid()->toString(),
+                    'vet_id' => $userId,
+                    'mitra_id' => $mitraId,
+                    'day_of_week' => (int) $data['day_of_week'],
+                    'start_time' => $data['start_time'].':00',
+                    'end_time' => $data['end_time'].':00',
+                    'is_active' => true,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+            });
+        } catch (\Throwable $e) {
+            report($e);
+
+            return back()->with('error', $this->friendlyDbError($e));
+        }
+
+        return back()->with('success', 'Jadwal praktik berhasil ditambahkan.');
+    }
+
+    public function scheduleDestroy(Request $request, string $schedule): RedirectResponse
+    {
+        abort_unless(Str::isUuid($schedule), 404);
+        $userId = $this->ensureDoctorRole($request);
+
+        $row = DB::table('vet_schedules')
+            ->where('id', strtolower($schedule))
+            ->where('vet_id', $userId)
+            ->first(['id']);
+
+        abort_if(! $row, 404);
+
+        try {
+            VetClinicService::writeAsUser($userId, function () use ($row) {
+                DB::table('vet_schedules')->where('id', $row->id)->delete();
+            });
+        } catch (\Throwable $e) {
+            report($e);
+
+            return back()->with('error', 'Gagal menghapus jadwal praktik.');
+        }
+
+        return back()->with('success', 'Jadwal praktik dihapus.');
     }
 
     // ─── Verifikasi Dokumen Owner ────────────────────────────────────
@@ -935,6 +1311,23 @@ class DokterController extends Controller
         return (string) $request->session()->get('supabase.user.id');
     }
 
+    private function ensureDoctorRole(Request $request): string
+    {
+        $userId = $this->userId($request);
+        abort_if(! Str::isUuid($userId), 403, 'Silakan login terlebih dahulu.');
+
+        $role = (string) $request->session()->get('supabase.profile.role', '');
+        if ($role !== 'dokter_hewan') {
+            $hasDoctorMembership = $this->safe(fn () => DB::table('mitra_members')
+                ->where('user_id', $userId)
+                ->where('member_role', 'dokter')
+                ->exists(), false);
+            abort_if(! $hasDoctorMembership, 403, 'Halaman ini khusus untuk Dokter Hewan.');
+        }
+
+        return $userId;
+    }
+
     /**
      * Klinik PAW_HEALTH (approved) tempat user terdaftar sebagai dokter aktif.
      */
@@ -948,6 +1341,7 @@ class DokterController extends Controller
                 ->join('mitras as m', 'm.id', '=', 'mm.mitra_id')
                 ->where('mm.user_id', $userId)
                 ->where('mm.member_role', 'dokter')
+                ->where('mm.membership_status', 'active')
                 ->where('mm.is_active', true)
                 ->where('m.status', 'approved')
                 ->where('m.mitra_type', 'PAW_HEALTH')

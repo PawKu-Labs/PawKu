@@ -71,8 +71,16 @@ Route::middleware('auth')->group(function () {
         Route::get('/dashboard', [OwnerDashboardController::class, 'index'])->name('dashboard');
         Route::get('/vaccine-calculator', [OwnerDashboardController::class, 'vaccineCalculator'])->name('vaccine.calculator');
 
-        // RIWAYAT BOOKING (owner_id = user session, diverifikasi di controller)
+        // RIWAYAT BOOKING & BUAT BOOKING KLINIK (owner_id = user session, diverifikasi di controller)
         Route::get('/bookings', [OwnerBookingController::class, 'index'])->name('bookings.index');
+        Route::get('/bookings/create/{mitra}', [OwnerBookingController::class, 'create'])
+            ->where('mitra', UUID_PATTERN)->name('bookings.create');
+        Route::get('/bookings/slots/{mitra}', [OwnerBookingController::class, 'slots'])
+            ->where('mitra', UUID_PATTERN)->name('bookings.slots');
+        Route::post('/bookings', [OwnerBookingController::class, 'store'])
+            ->middleware('throttle:20,1')->name('bookings.store');
+        Route::post('/bookings/{booking}/cancel', [OwnerBookingController::class, 'cancel'])
+            ->where('booking', UUID_PATTERN)->middleware('throttle:20,1')->name('bookings.cancel');
 
         // PROFIL KUCING (kepemilikan diverifikasi di controller: owner_id = user session)
         Route::prefix('cats')->name('cats.')->group(function () {
@@ -139,6 +147,17 @@ Route::middleware('auth')->group(function () {
             ->where(['mitra' => UUID_PATTERN, 'member' => UUID_PATTERN])
             ->name('mitra.member.destroy');
 
+        // Kemitraan dokter hewan (undang dokter, terima/tolak pengajuan, lepas relasi)
+        Route::post('/mitra/{mitra}/doctors/invite', [MitraDashboardController::class, 'doctorInvite'])
+            ->where('mitra', UUID_PATTERN)->middleware('throttle:20,1')
+            ->name('mitra.doctor.invite');
+        Route::post('/mitra/{mitra}/doctors/{member}/respond', [MitraDashboardController::class, 'doctorRespond'])
+            ->where(['mitra' => UUID_PATTERN, 'member' => UUID_PATTERN])->middleware('throttle:30,1')
+            ->name('mitra.doctor.respond');
+        Route::post('/mitra/{mitra}/doctors/{member}/remove', [MitraDashboardController::class, 'doctorRemove'])
+            ->where(['mitra' => UUID_PATTERN, 'member' => UUID_PATTERN])->middleware('throttle:20,1')
+            ->name('mitra.doctor.remove');
+
         // Profil mitra: ganti/hapus foto profil (logo_url) dan ubah nama + deskripsi
         Route::put('/mitra/{mitra}/profile', [MitraProfileController::class, 'updateInfo'])
             ->where('mitra', UUID_PATTERN)->middleware('throttle:20,1')
@@ -184,6 +203,20 @@ Route::middleware('auth')->group(function () {
             ->where(['mitra' => UUID_PATTERN, 'booking' => UUID_PATTERN])
             ->middleware('throttle:60,1')
             ->name('booking.dokter');
+
+        // Manajemen dokter & kemitraan klinik
+        Route::get('/{mitra}/dokter', [AdminMitraController::class, 'doctors'])
+            ->where('mitra', UUID_PATTERN)
+            ->name('dokter');
+        Route::post('/{mitra}/dokter/invite', [AdminMitraController::class, 'doctorInvite'])
+            ->where('mitra', UUID_PATTERN)->middleware('throttle:20,1')
+            ->name('dokter.invite');
+        Route::post('/{mitra}/dokter/{member}/respond', [AdminMitraController::class, 'doctorRespond'])
+            ->where(['mitra' => UUID_PATTERN, 'member' => UUID_PATTERN])->middleware('throttle:30,1')
+            ->name('dokter.respond');
+        Route::post('/{mitra}/dokter/{member}/remove', [AdminMitraController::class, 'doctorRemove'])
+            ->where(['mitra' => UUID_PATTERN, 'member' => UUID_PATTERN])->middleware('throttle:20,1')
+            ->name('dokter.remove');
     });
 
     // ALIAS & PENGALIHAN RUTE MITRA
@@ -258,6 +291,17 @@ Route::middleware('auth')->prefix('dokter')->name('dokter.')->group(function () 
 
     Route::get('/profil', [DokterController::class, 'profil'])->name('profil');
     Route::put('/profil', [DokterController::class, 'profilUpdate'])->name('profil.update');
+
+    Route::get('/klinik', [DokterController::class, 'klinik'])->name('klinik');
+    Route::post('/klinik/apply', [DokterController::class, 'klinikApply'])->middleware('throttle:20,1')->name('klinik.apply');
+    Route::post('/klinik/invitations/{member}/respond', [DokterController::class, 'klinikRespond'])
+        ->where('member', UUID_PATTERN)->middleware('throttle:30,1')->name('klinik.respond');
+    Route::post('/klinik/{member}/leave', [DokterController::class, 'klinikLeave'])
+        ->where('member', UUID_PATTERN)->middleware('throttle:20,1')->name('klinik.leave');
+
+    Route::post('/klinik/schedules', [DokterController::class, 'scheduleStore'])->middleware('throttle:30,1')->name('schedules.store');
+    Route::delete('/klinik/schedules/{schedule}', [DokterController::class, 'scheduleDestroy'])
+        ->where('schedule', UUID_PATTERN)->middleware('throttle:30,1')->name('schedules.destroy');
 
     Route::post('/klinik/ganti', [DokterController::class, 'switchKlinik'])->name('klinik.switch');
 });

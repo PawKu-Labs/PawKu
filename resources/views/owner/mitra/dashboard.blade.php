@@ -1019,6 +1019,153 @@
 </style>
 
 <div id="panel-member" class="tab-panel {{ $currentTab === 'member' ? 'active' : '' }}">
+    @php
+        $doctorRelations = $doctorRelations ?? collect();
+        $verifiedDoctors = $verifiedDoctors ?? collect();
+        $doctorQ = $doctorQ ?? '';
+        $pendingApplications = $doctorRelations->where('membership_status', 'pending');
+        $sentInvitations = $doctorRelations->where('membership_status', 'invited');
+        $activeDoctors = $doctorRelations->where('membership_status', 'active');
+    @endphp
+
+    {{-- KEMITRAAN DOKTER HEWAN (Pengajuan Masuk, Undang Dokter Terverifikasi, Relasi Aktif) --}}
+    <section style="margin-bottom:28px;">
+        <div style="margin-bottom:14px;">
+            <h2 style="font-size:18px;font-weight:700;color:var(--heading);">Kemitraan Dokter Hewan</h2>
+            <p style="font-size:13px;color:var(--muted);margin-top:2px;">
+                Kelola pengajuan bergabung dari dokter hewan, undang dokter terverifikasi PawKu, dan pantau status relasi dokter di {{ $activeMitra->name }}.
+            </p>
+        </div>
+
+        {{-- Pengajuan Masuk dari Dokter --}}
+        @if ($pendingApplications->isNotEmpty())
+            <div class="card" style="padding:18px; margin-bottom:16px; border:1px solid #fde68a; background:#fffbeb;">
+                <h3 style="font-size:15px; font-weight:700; color:#92400e; margin-bottom:12px;">
+                    📥 Pengajuan Bergabung Masuk ({{ $pendingApplications->count() }})
+                </h3>
+                <div style="display:grid; gap:10px;">
+                    @foreach ($pendingApplications as $app)
+                        <div style="background:#fff; border:1px solid var(--border); border-radius:12px; padding:12px 14px; display:flex; justify-content:space-between; gap:12px; flex-wrap:wrap; align-items:center;">
+                            <div>
+                                <div style="font-weight:700; color:var(--heading);">{{ $app->display_name }}</div>
+                                <div style="font-size:12.5px; color:var(--muted);">
+                                    {{ $app->specialization ?: 'Dokter Hewan' }}
+                                    @if ($app->str_number) · STR: {{ $app->str_number }} @endif
+                                    @if ($app->sip_number) · SIP: {{ $app->sip_number }} @endif
+                                </div>
+                                @if ($app->request_message)
+                                    <div style="font-size:12.5px; color:#334155; margin-top:4px; font-style:italic;">“{{ $app->request_message }}”</div>
+                                @endif
+                            </div>
+                            <div style="display:flex; gap:8px;">
+                                <form method="POST" action="{{ route('owner.mitra.doctor.respond', ['mitra' => $mitraId, 'member' => $app->id]) }}">
+                                    @csrf
+                                    <input type="hidden" name="action" value="accept">
+                                    <button type="submit" class="mb-primary" style="padding:7px 14px;">✓ Terima</button>
+                                </form>
+                                <form method="POST" action="{{ route('owner.mitra.doctor.respond', ['mitra' => $mitraId, 'member' => $app->id]) }}"
+                                    onsubmit="return confirm('Tolak pengajuan dari {{ addslashes($app->display_name) }}?')">
+                                    @csrf
+                                    <input type="hidden" name="action" value="reject">
+                                    <button type="submit" class="mb-cancel" style="padding:7px 14px; color:#b91c1c;">✕ Tolak</button>
+                                </form>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        @endif
+
+        {{-- Cari & Undang Dokter Terverifikasi --}}
+        <div class="card" style="padding:18px; margin-bottom:16px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px;">
+                <div>
+                    <h3 style="font-size:15px; font-weight:700; color:var(--heading);">🔍 Undang Dokter Terverifikasi</h3>
+                    <p style="font-size:12.5px; color:var(--muted);">Cari dokter yang sudah disetujui admin PawKu untuk diundang ke klinik Anda.</p>
+                </div>
+                <form method="GET" action="{{ route('owner.mitra.dashboard.unit', ['mitra' => $mitraId]) }}" style="display:flex; gap:8px;">
+                    <input type="hidden" name="tab" value="member">
+                    <input type="text" name="doctor_q" value="{{ $doctorQ }}" class="mb-input" style="min-width:220px;" placeholder="Nama, spesialisasi, STR...">
+                    <button type="submit" class="mb-cancel">Cari</button>
+                </form>
+            </div>
+
+            @if ($verifiedDoctors->isEmpty())
+                <div style="font-size:13px; color:var(--muted); padding:10px 0;">Tidak ada dokter terverifikasi yang cocok.</div>
+            @else
+                <div class="grid g3">
+                    @foreach ($verifiedDoctors as $vd)
+                        <div style="border:1px solid var(--border); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:8px;">
+                            <div style="font-weight:700; color:var(--heading);">{{ $vd->display_name }}</div>
+                            <div style="font-size:12.5px; color:var(--muted);">
+                                {{ $vd->specialization ?: 'Dokter Hewan Umum' }}
+                                @if ($vd->experience_years !== null) · {{ $vd->experience_years }} thn @endif
+                            </div>
+                            @if ($vd->str_number)
+                                <div style="font-size:11.5px; color:var(--muted);">STR: {{ $vd->str_number }}</div>
+                            @endif
+
+                            <div style="margin-top:auto; padding-top:6px;">
+                                @if ($vd->membership_status === 'active')
+                                    <span class="mitra-type-badge" style="background:#dcfce7; color:#166534;">Sudah Aktif</span>
+                                @elseif ($vd->membership_status === 'invited')
+                                    <span class="mitra-type-badge" style="background:#dbeafe; color:#1d4ed8;">Undangan Terkirim</span>
+                                @elseif ($vd->membership_status === 'pending')
+                                    <span class="mitra-type-badge" style="background:#fef3c7; color:#92400e;">Mengajukan Diri</span>
+                                @else
+                                    <form method="POST" action="{{ route('owner.mitra.doctor.invite', $mitraId) }}" style="display:flex; flex-direction:column; gap:6px;">
+                                        @csrf
+                                        <input type="hidden" name="doctor_id" value="{{ $vd->user_id }}">
+                                        <input type="text" name="request_message" class="mb-input" maxlength="300" placeholder="Pesan undangan (opsional)...">
+                                        <button type="submit" class="mb-primary" style="width:100%;">+ Undang Bergabung</button>
+                                    </form>
+                                @endif
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            @endif
+        </div>
+
+        {{-- Daftar Undangan Terkirim & Dokter Aktif --}}
+        @if ($sentInvitations->isNotEmpty() || $activeDoctors->isNotEmpty())
+            <div class="card" style="padding:18px;">
+                <h3 style="font-size:15px; font-weight:700; color:var(--heading); margin-bottom:12px;">📋 Status Relasi Dokter</h3>
+                <div style="display:grid; gap:10px;">
+                    @foreach ($doctorRelations->whereIn('membership_status', ['active', 'invited', 'rejected', 'removed']) as $rel)
+                        <div style="border:1px solid var(--border); border-radius:10px; padding:10px 14px; display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; align-items:center;">
+                            <div>
+                                <div style="font-weight:700; color:var(--heading);">{{ $rel->display_name }}</div>
+                                <div style="font-size:12px; color:var(--muted);">
+                                    {{ $rel->specialization ?: 'Dokter Hewan' }}
+                                    · Inisiatif: {{ $rel->initiated_by === 'dokter' ? 'Pengajuan Dokter' : 'Undangan Klinik' }}
+                                </div>
+                            </div>
+                            <div style="display:flex; align-items:center; gap:8px;">
+                                <span class="mitra-type-badge" style="
+                                    @if($rel->membership_status === 'active') background:#dcfce7; color:#166534;
+                                    @elseif($rel->membership_status === 'invited') background:#dbeafe; color:#1d4ed8;
+                                    @elseif($rel->membership_status === 'rejected') background:#fee2e2; color:#b91c1c;
+                                    @else background:#f1f5f9; color:#475569; @endif">
+                                    {{ ucfirst($rel->membership_status) }}
+                                </span>
+                                @if (in_array($rel->membership_status, ['active', 'invited'], true))
+                                    <form method="POST" action="{{ route('owner.mitra.doctor.remove', ['mitra' => $mitraId, 'member' => $rel->id]) }}"
+                                        onsubmit="return confirm('{{ $rel->membership_status === 'invited' ? 'Batalkan undangan' : 'Keluarkan dokter' }} ini?')">
+                                        @csrf
+                                        <button type="submit" class="mb-cancel" style="padding:5px 10px; font-size:12px; color:#b91c1c;">
+                                            {{ $rel->membership_status === 'invited' ? 'Batalkan Undangan' : 'Keluarkan' }}
+                                        </button>
+                                    </form>
+                                @endif
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        @endif
+    </section>
+
     <section>
         <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-bottom:20px;">
             <div>

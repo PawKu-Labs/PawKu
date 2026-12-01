@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\VetClinicService;
 use Carbon\Carbon;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -148,10 +149,15 @@ class MitraDashboardController extends Controller
             return DB::table(self::T_HOURS)->where('mitra_id', $activeMitra->id)->get();
         }, collect());
 
-        // Daftar tim klinik
+        // Daftar tim klinik & kemitraan dokter
         $members = collect();
+        $doctorRelations = collect();
+        $verifiedDoctors = collect();
+        $doctorQ = mb_substr(trim((string) $request->query('doctor_q', '')), 0, 100);
         if (strtoupper($activeMitra->mitra_type ?? '') === 'PAW_HEALTH') {
             $members = $this->safe(fn () => $this->loadMembers($activeMitra->id), collect());
+            $doctorRelations = $this->safe(fn () => VetClinicService::clinicDoctorRelations((string) $activeMitra->id), collect());
+            $verifiedDoctors = $this->safe(fn () => VetClinicService::verifiedDoctorsCatalog($doctorQ, (string) $activeMitra->id), collect());
         }
 
         $stats = $this->buildStats($bookings, $services, $activeMitra->id);
@@ -172,6 +178,9 @@ class MitraDashboardController extends Controller
             'bookings',
             'services',
             'members',
+            'doctorRelations',
+            'verifiedDoctors',
+            'doctorQ',
             'operatingHours',
             'stats',
             'periods'
@@ -593,6 +602,88 @@ class MitraDashboardController extends Controller
         }
 
         return $back->with('success', 'Member dikeluarkan dari tim klinik.');
+    }
+
+    public function doctorInvite(Request $request, string $mitra): RedirectResponse
+    {
+        $activeMitra = $this->verifyHealthMitra($request, $mitra);
+        $mitraId = (string) $activeMitra->id;
+        $back = $this->backToMember($mitraId);
+
+        $data = $request->validate([
+            'doctor_id' => ['required', 'uuid'],
+            'request_message' => ['nullable', 'string', 'max:300'],
+        ]);
+
+        try {
+            VetClinicService::inviteDoctorToClinic(
+                (string) $activeMitra->owner_id,
+                $mitraId,
+                strtolower($data['doctor_id']),
+                $data['request_message'] ?? null
+            );
+        } catch (\RuntimeException $e) {
+            return $back->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            report($e);
+
+            return $back->with('error', 'Gagal mengirim undangan dokter. Coba lagi.');
+        }
+
+        return $back->with('success', 'Undangan bergabung berhasil dikirim ke dokter.');
+    }
+
+    public function doctorRespond(Request $request, string $mitra, string $member): RedirectResponse
+    {
+        $activeMitra = $this->verifyHealthMitra($request, $mitra);
+        $mitraId = (string) $activeMitra->id;
+        $back = $this->backToMember($mitraId);
+
+        $data = $request->validate([
+            'action' => ['required', Rule::in(['accept', 'reject'])],
+        ]);
+
+        try {
+            $newStatus = VetClinicService::respondDoctorApplication(
+                (string) $activeMitra->owner_id,
+                $mitraId,
+                strtolower($member),
+                $data['action']
+            );
+        } catch (\RuntimeException $e) {
+            return $back->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            report($e);
+
+            return $back->with('error', 'Gagal memproses pengajuan dokter. Coba lagi.');
+        }
+
+        return $back->with('success', $newStatus === 'active'
+            ? 'Pengajuan dokter diterima. Dokter sekarang aktif di klinik Anda.'
+            : 'Pengajuan dokter ditolak.');
+    }
+
+    public function doctorRemove(Request $request, string $mitra, string $member): RedirectResponse
+    {
+        $activeMitra = $this->verifyHealthMitra($request, $mitra);
+        $mitraId = (string) $activeMitra->id;
+        $back = $this->backToMember($mitraId);
+
+        try {
+            VetClinicService::removeDoctorFromClinic(
+                (string) $activeMitra->owner_id,
+                $mitraId,
+                strtolower($member)
+            );
+        } catch (\RuntimeException $e) {
+            return $back->with('error', $e->getMessage());
+        } catch (\Throwable $e) {
+            report($e);
+
+            return $back->with('error', 'Gagal melepas relasi dokter. Coba lagi.');
+        }
+
+        return $back->with('success', 'Relasi dokter berhasil diperbarui.');
     }
 
     // ---------------------------------------------------------------------
