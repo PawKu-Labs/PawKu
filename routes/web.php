@@ -11,6 +11,7 @@ use App\Http\Controllers\OwnerBookingController;
 use App\Http\Controllers\OwnerCatController;
 use App\Http\Controllers\OwnerDashboardController;
 use App\Http\Controllers\OwnerMitraController;
+use App\Http\Controllers\PengajuanDokterController;
 use App\Http\Controllers\PetshopController;
 use App\Http\Controllers\SuperAdminController;
 use App\Http\Controllers\KalkulatorbbController;
@@ -217,6 +218,21 @@ Route::middleware('auth')->group(function () {
         Route::post('/{mitra}/dokter/{member}/remove', [AdminMitraController::class, 'doctorRemove'])
             ->where(['mitra' => UUID_PATTERN, 'member' => UUID_PATTERN])->middleware('throttle:20,1')
             ->name('dokter.remove');
+    });
+
+    // PENGAJUAN PRAKTIK DOKTER HEWAN
+    // Diajukan oleh akun pemilik_kucing/mitra; dokter_hewan ikut diizinkan agar dokter yang
+    // sudah disetujui tetap bisa melihat status dan mengubah data praktiknya.
+    Route::prefix('pengajuan-dokter')->name('pengajuan_dokter.')->middleware('role:pemilik_kucing,mitra,dokter_hewan')->group(function () {
+        Route::get('/', [PengajuanDokterController::class, 'index'])->name('index');
+        Route::get('/form', [PengajuanDokterController::class, 'form'])->name('form');
+        Route::post('/', [PengajuanDokterController::class, 'save'])
+            ->middleware('throttle:10,1')
+            ->name('save');
+        // Lihat dokumen sendiri (bucket privat -> signed URL)
+        Route::get('/dokumen', [PengajuanDokterController::class, 'dokumen'])
+            ->middleware('throttle:30,1')
+            ->name('dokumen');
     });
 
     // ALIAS & PENGALIHAN RUTE MITRA
