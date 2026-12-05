@@ -29,16 +29,25 @@ class PetshopController extends Controller
         'description', 'rules_text', 'photo_url', 'logo_url', 'gallery_photo_urls',
     ];
 
+    private const TYPES = ['PAW_HEALTH', 'PAW_SHOP', 'PAW_HOTEL', 'PAW_GROOMING'];
+
     private const REVIEW_SORTS = ['terbaru', 'terlama', 'nama'];
 
     public function index(Request $request): View
     {
         $q = mb_substr(trim((string) $request->query('q', '')), 0, 100);
+        $jenis = strtoupper(trim((string) $request->query('jenis', '')));
+        $jenis = in_array($jenis, self::TYPES, true) ? $jenis : '';
+        $ratings = collect();
 
         try {
             $query = DB::table('mitras')
                 ->select(self::LIST_COLUMNS)
                 ->where('status', 'approved');
+
+            if ($jenis !== '') {
+                $query->where('mitra_type', $jenis);
+            }
 
             if ($q !== '') {
                 // Escape karakter khusus LIKE agar "%" dan "_" dicari apa adanya.
@@ -49,6 +58,7 @@ class PetshopController extends Controller
             }
 
             $shops = $query->orderBy('name')->paginate(12)->withQueryString();
+            $ratings = $this->safe(fn () => $this->ratingsFor(collect($shops->items())->pluck('id')->all()), collect());
         } catch (\Throwable $e) {
             report($e);
             abort(503, 'Daftar petshop tidak dapat dimuat. Coba lagi.');
@@ -56,7 +66,7 @@ class PetshopController extends Controller
 
         $shops->through(fn ($row) => MitraDisplay::prepare($row));
 
-        return view('petshops.index', ['shops' => $shops, 'q' => $q]);
+        return view('petshops.index', ['shops' => $shops, 'q' => $q, 'jenis' => $jenis, 'ratings' => $ratings]);
     }
 
     public function show(Request $request, string $mitra): View
@@ -153,6 +163,22 @@ class PetshopController extends Controller
             'nama' => $reviews->sortBy(fn ($r) => mb_strtolower($r->reviewer))->values(),
             default => $reviews->sortByDesc('ts')->values(),
         };
+    }
+
+    /** Rata-rata rating per mitra (agregat saja, tanpa data pribadi). Dikunci ke id yang tampil di halaman. */
+    private function ratingsFor(array $ids): Collection
+    {
+        if (! $ids) {
+            return collect();
+        }
+
+        return DB::table('bookings as b')
+            ->join('reviews as r', 'r.booking_id', '=', 'b.id')
+            ->whereIn('b.mitra_id', $ids)
+            ->groupBy('b.mitra_id')
+            ->selectRaw('b.mitra_id, avg(r.rating) as avg_rating, count(*) as review_count')
+            ->get()
+            ->keyBy('mitra_id');
     }
 
     /** Data pelengkap yang gagal dimuat tidak boleh merusak seluruh halaman. */
