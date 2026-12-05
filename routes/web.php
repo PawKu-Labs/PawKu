@@ -10,6 +10,7 @@ use App\Http\Controllers\MitraProfileController;
 use App\Http\Controllers\OwnerBookingController;
 use App\Http\Controllers\OwnerCatController;
 use App\Http\Controllers\OwnerDashboardController;
+use App\Http\Controllers\OwnerDokterController;
 use App\Http\Controllers\OwnerMitraController;
 use App\Http\Controllers\PengajuanDokterController;
 use App\Http\Controllers\PetshopController;
@@ -95,6 +96,12 @@ Route::middleware('auth')->group(function () {
             Route::delete('/{cat}', [OwnerCatController::class, 'destroy'])
                 ->where('cat', UUID_PATTERN)->middleware('throttle:20,1')->name('destroy');
         });
+
+        // KATALOG DOKTER HEWAN (owner memilih dokter)
+        Route::get('/dokter', [OwnerDokterController::class, 'index'])->name('dokter.index');
+        Route::get('/dokter/{dokter}', [OwnerDokterController::class, 'show'])
+            ->where('dokter', UUID_PATTERN)
+            ->name('dokter.show');
     });
 
     // MENU MITRA di sisi owner (daftar, status, dashboard, aksi booking)

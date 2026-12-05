@@ -158,5 +158,11 @@
             <span class="quick-title">Mitra Saya</span>
             <span class="quick-desc">Kelola petshop &amp; booking masuk</span>
         </a>
+
+        <a href="{{ route('owner.dokter.index') }}" class="card quick-card" style="--accent:#2E9E6B;">
+            <span class="quick-ico">🩺</span>
+            <span class="quick-title">Katalog Dokter</span>
+            <span class="quick-desc">Cari dokter hewan terverifikasi</span>
+        </a>
     </div>
 @endsection
