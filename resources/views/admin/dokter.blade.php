@@ -199,7 +199,7 @@
                                 @csrf
                                 <input type="hidden" name="status" value="rejected">
                                 <button type="button" class="dr-btn dr-btn-bad"
-                                    onclick="promptReject(this.form, { title: {{ Js::from('Tolak verifikasi ' . $docName . '?') }}, placeholder: 'Tuliskan alasan penolakan untuk dokter dan klinik...', confirmText: 'Ya, tolak dokter' })">
+                                    onclick="promptReject(this.form, { title: {{ Js::from('Tolak verifikasi ' . $docName . '?') }}, placeholder: 'Tuliskan alasan penolakan untuk dokter dan klinik...', required: true, confirmText: 'Ya, tolak dokter' })">
                                     ✕ Tolak
                                 </button>
                             </form>

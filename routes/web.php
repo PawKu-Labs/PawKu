@@ -3,6 +3,7 @@ use App\Http\Controllers\AdminBackupController;
 use App\Http\Controllers\AdminArticleController;
 use App\Http\Controllers\AdminDashboardController;
 use App\Http\Controllers\AdminMitraController;
+use App\Http\Controllers\AdminVetApplicationController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DokterController;
 use App\Http\Controllers\MitraDashboardController;
@@ -267,6 +268,18 @@ Route::middleware('auth')->group(function () {
             ->where('member', UUID_PATTERN)
             ->middleware('throttle:30,1')
             ->name('doctors.status');
+
+        // Persetujuan pengajuan praktik dokter hewan (vet_profiles: pending -> approved/rejected)
+        Route::get('/pengajuan-dokter', [AdminVetApplicationController::class, 'index'])
+            ->name('vet_applications');
+        Route::post('/pengajuan-dokter/{id}/status', [AdminVetApplicationController::class, 'updateStatus'])
+            ->where('id', UUID_PATTERN)
+            ->middleware('throttle:30,1')
+            ->name('vet_applications.status');
+        Route::get('/pengajuan-dokter/{id}/dokumen', [AdminVetApplicationController::class, 'document'])
+            ->where('id', UUID_PATTERN)
+            ->middleware('throttle:30,1')
+            ->name('vet_applications.document');
 
         Route::get('/activity', [AdminDashboardController::class, 'activity'])->name('activity');
 

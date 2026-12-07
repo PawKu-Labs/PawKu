@@ -45,11 +45,21 @@
         } catch (\Throwable $e) {
         }
 
+        // Pengajuan praktik dokter hewan (vet_profiles) yang menunggu persetujuan admin PawKu
+        $pendingVetApps = 0;
+        try {
+            $pendingVetApps = \Illuminate\Support\Facades\DB::table('vet_profiles')
+                ->where('application_status', 'pending')
+                ->count();
+        } catch (\Throwable $e) {
+        }
+
         // Ganti nama route di bawah jika berbeda di routes/web.php.
         // Selama route belum ada, link diarahkan ke '#' agar halaman tidak error.
         $articlesUrl = \Illuminate\Support\Facades\Route::has('admin.articles') ? route('admin.articles') : '#';
         $backupUrl = \Illuminate\Support\Facades\Route::has('admin.backup') ? route('admin.backup') : '#';
         $doctorsUrl = \Illuminate\Support\Facades\Route::has('admin.doctors') ? route('admin.doctors') : '#';
+        $vetAppsUrl = \Illuminate\Support\Facades\Route::has('admin.vet_applications') ? route('admin.vet_applications') : '#';
     @endphp
 
     <div class="scrim" id="scrim" aria-hidden="true"></div>
@@ -96,6 +106,18 @@
                 <span>Verifikasi Dokter</span>
                 @if($pendingDoctors > 0)
                     <span class="badge">{{ $pendingDoctors }}</span>
+                @endif
+            </a>
+            <a href="{{ $vetAppsUrl }}" class="{{ request()->routeIs('admin.vet_applications*') ? 'active' : '' }}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <rect x="8" y="2" width="8" height="4" rx="1" ry="1" />
+                    <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                    <polyline points="9 14 11 16 15 12" />
+                </svg>
+                <span>Pengajuan Dokter</span>
+                @if($pendingVetApps > 0)
+                    <span class="badge">{{ $pendingVetApps }}</span>
                 @endif
             </a>
 
@@ -253,11 +275,17 @@
             Swal.fire({
                 title: opts.title || 'Tolak Pendaftaran Petshop?',
                 input: 'textarea',
-                inputLabel: 'Alasan Penolakan (opsional)',
+                inputLabel: opts.required ? 'Alasan Penolakan (wajib diisi)' : 'Alasan Penolakan (opsional)',
                 inputPlaceholder: opts.placeholder || 'Tuliskan alasan penolakan untuk pemilik petshop...',
                 inputAttributes: {
                     maxlength: 500,
                     rows: 3
+                },
+                inputValidator: (value) => {
+                    if (opts.required && (!value || !value.trim())) {
+                        return 'Alasan penolakan wajib diisi.';
+                    }
+                    return null;
                 },
                 showCancelButton: true,
                 confirmButtonColor: '#ef4444',
