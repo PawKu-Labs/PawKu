@@ -14,7 +14,6 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
         crossorigin="anonymous" referrerpolicy="no-referrer">
     <link rel="stylesheet" href="{{ asset('css/dashboard-layout.css') }}">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
     @stack('styles')
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
 </head>
@@ -86,13 +85,27 @@
                 <span>Kalkulator Vaksin</span>
             </a>
 
-            <a href="{{ route('petshops.index') }}">
+            <a href="{{ route('petshops.index') }}"
+                class="{{ request()->routeIs('petshops*') ? 'active' : '' }}">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
                     stroke-linejoin="round">
                     <circle cx="11" cy="11" r="8" />
                     <path d="m21 21-4.3-4.3" />
                 </svg>
                 <span>Cari Petshop</span>
+            </a>
+
+            <a href="{{ route('owner.dokter.index') }}"
+                class="{{ request()->routeIs('owner.dokter*') ? 'active' : '' }}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                    stroke-linejoin="round">
+                    <path d="M11 2v2" />
+                    <path d="M5 2v2" />
+                    <path d="M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1" />
+                    <path d="M8 15a6 6 0 0 0 12 0v-3" />
+                    <circle cx="20" cy="10" r="2" />
+                </svg>
+                <span>Katalog Dokter</span>
             </a>
 
             <div class="menu-label">Bisnis &amp; Kemitraan</div>
@@ -106,7 +119,7 @@
                 <span>Mitra Usaha</span>
             </a>
             <a href="{{ route('pengajuan_dokter.index') }}"
-                class="{{ request()->routeIs('pengajuan_dokter*') ? 'active' : '' }}">
+                class="{{ request()->routeIs('pengajuan_dokter.index') ? 'active' : '' }}">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
                     stroke-linejoin="round">
                     <path d="M11 2v2" />
@@ -139,7 +152,7 @@
                         <span>Portal Dokter</span>
                     </a>
                 @endif
-                {{-- Tambahkan menu Katalog dan Konsultasi di sini setelah halamannya jadi --}}
+                {{-- Tambahkan menu Konsultasi di sini setelah halamannya jadi --}}
             @endif
         </nav>
 
