@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\SupabaseVetDocumentService;
+use App\Support\VetAccess;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,7 +20,9 @@ use Illuminate\View\View;
  *
  * Session keys yang digunakan:
  *  - supabase.user.id / supabase.access_token / supabase.expires_at
- *  - supabase.profile.role  (disegarkan saat pengajuan sudah disetujui)
+ *
+ * Akun tetap berperan pemilik_kucing setelah disetujui; kemampuan dokter ditandai oleh
+ * vet_profiles.application_status = 'approved' (lihat App\Support\VetAccess).
  */
 class PengajuanDokterController extends Controller
 {
@@ -54,7 +57,7 @@ class PengajuanDokterController extends Controller
         $userId = $this->userId($request);
         $vp = $this->loadProfile($userId);
 
-        $this->syncRole($request, $userId, $vp);
+        VetAccess::forget($userId);
 
         return view('owner.dokter.status', [
             'vp' => $vp,
@@ -253,6 +256,7 @@ class PengajuanDokterController extends Controller
             $this->docs->delete($old, $userId, $token);
         }
 
+        VetAccess::forget($userId);
         $fresh = $this->loadProfile($userId);
 
         if ($submit) {
@@ -325,26 +329,6 @@ class PengajuanDokterController extends Controller
             DB::reconnect();
 
             return $query();
-        }
-    }
-
-    /**
-     * Setelah disetujui, role di database berubah menjadi dokter_hewan, tetapi session
-     * masih membawa role lama. Segarkan session agar middleware role langsung mengenalinya.
-     */
-    private function syncRole(Request $request, string $userId, ?object $vp): void
-    {
-        if (!$vp || $vp->application_status !== 'approved') {
-            return;
-        }
-
-        try {
-            $role = DB::table('profiles')->where('id', $userId)->value('role');
-            if ($role && $role !== $request->session()->get('supabase.profile.role')) {
-                $request->session()->put('supabase.profile.role', $role);
-            }
-        } catch (\Throwable $e) {
-            report($e);
         }
     }
 

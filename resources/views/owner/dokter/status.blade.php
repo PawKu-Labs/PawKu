@@ -77,6 +77,7 @@
         @elseif ($status === 'approved')
             <div><span class="pd-pill ok">Disetujui</span></div>
             <p style="font-weight:600;color:var(--heading)">Pengajuan praktikmu sudah disetujui.</p>
+            <p>Akunmu tetap bisa dipakai seperti biasa sebagai pemilik kucing. Menu dokter kini muncul di sidebar, di bawah Ajukan Dokter Hewan.</p>
             @if ($hasClinic)
                 <p>Kamu sudah terdaftar di klinik dan bisa membuka portal dokter.</p>
                 <a href="{{ route('dokter.dashboard') }}" class="btn-add">Buka portal dokter</a>

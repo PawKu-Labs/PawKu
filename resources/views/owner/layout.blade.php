@@ -25,6 +25,9 @@
         $su = session('supabase.user', []);
         $name = $sp['full_name'] ?? $sp['username'] ?? ($su['email'] ?? 'Pengguna');
         $role = $sp['role'] ?? 'pemilik_kucing';
+        // Menu dokter hanya muncul setelah pengajuan disetujui admin PawKu (akun tetap pemilik kucing)
+        $vetApproved = \App\Support\VetAccess::isApproved($su['id'] ?? null);
+        $vetClinic = $vetApproved && \App\Support\VetAccess::hasClinic($su['id'] ?? null);
         $roleLabel = match ($role) {
             'mitra' => 'Mitra Usaha',
             'admin' => 'Admin PawKu',
@@ -92,19 +95,6 @@
                 <span>Cari Petshop</span>
             </a>
 
-            <a href="{{ route('owner.dokter.index') }}"
-                class="{{ request()->routeIs('owner.dokter*') ? 'active' : '' }}">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-                    stroke-linejoin="round">
-                    <path d="M11 2v2" />
-                    <path d="M5 2v2" />
-                    <path d="M5 3H4a2 2 0 0 0-2 2v4a6 6 0 0 0 12 0V5a2 2 0 0 0-2-2h-1" />
-                    <path d="M8 15a6 6 0 0 0 12 0v-3" />
-                    <circle cx="20" cy="10" r="2" />
-                </svg>
-                <span>Katalog Dokter</span>
-            </a>
-
             <div class="menu-label">Bisnis &amp; Kemitraan</div>
             <a href="{{ route('owner.mitra') }}" class="{{ request()->routeIs('owner.mitra*') ? 'active' : '' }}">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
@@ -127,6 +117,30 @@
                 </svg>
                 <span>Ajukan Dokter Hewan</span>
             </a>
+
+            @if ($vetApproved)
+                <div class="menu-label">Dokter Hewan</div>
+                <a href="{{ route('pengajuan_dokter.form') }}"
+                    class="{{ request()->routeIs('pengajuan_dokter.form') ? 'active' : '' }}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+                        stroke-linejoin="round">
+                        <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+                        <circle cx="12" cy="7" r="4" />
+                    </svg>
+                    <span>Profil Dokter</span>
+                </a>
+                @if ($vetClinic)
+                    <a href="{{ route('dokter.dashboard') }}"
+                        class="{{ request()->routeIs('dokter.*') ? 'active' : '' }}">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                            stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M22 12h-4l-3 9L9 3l-3 9H2" />
+                        </svg>
+                        <span>Portal Dokter</span>
+                    </a>
+                @endif
+                {{-- Tambahkan menu Katalog dan Konsultasi di sini setelah halamannya jadi --}}
+            @endif
         </nav>
 
         <div class="side-foot">
