@@ -17,6 +17,7 @@ use App\Http\Controllers\PengajuanDokterController;
 use App\Http\Controllers\PetshopController;
 use App\Http\Controllers\SuperAdminController;
 use App\Http\Controllers\KalkulatorbbController;
+use App\Http\Controllers\Owner\ConsultationController;
 
 use Illuminate\Support\Facades\Route;
 
@@ -103,6 +104,32 @@ Route::middleware('auth')->group(function () {
         Route::get('/dokter/{dokter}', [OwnerDokterController::class, 'show'])
             ->where('dokter', UUID_PATTERN)
             ->name('dokter.show');
+
+        // KONSULTASI ONLINE: pilih jam -> bayar (QRIS dummy)
+        Route::get('/konsultasi/buat/{vet}', [ConsultationController::class, 'create'])
+            ->where('vet', UUID_PATTERN)->name('konsultasi.create');
+        Route::get('/konsultasi/buat/{vet}/slots', [ConsultationController::class, 'slots'])
+            ->where('vet', UUID_PATTERN)->name('konsultasi.slots');
+        Route::post('/konsultasi/buat/{vet}', [ConsultationController::class, 'store'])
+            ->where('vet', UUID_PATTERN)->middleware('throttle:10,1')->name('konsultasi.store');
+
+        Route::get('/konsultasi/{id}/bayar', [ConsultationController::class, 'pay'])
+            ->where('id', UUID_PATTERN)->name('konsultasi.pay');
+        Route::get('/konsultasi/{id}/status', [ConsultationController::class, 'status'])
+            ->where('id', UUID_PATTERN)->name('konsultasi.status');
+        Route::post('/konsultasi/{id}/simulasi-bayar', [ConsultationController::class, 'simulatePay'])
+            ->where('id', UUID_PATTERN)->middleware('throttle:10,1')->name('konsultasi.simulate');
+    });
+
+    // RUANG KONSULTASI (chat): dipakai pemilik DAN dokter; akses dicek di ConsultationController
+    // (owner_id atau vet_id = user login), jadi dokter_hewan ikut diizinkan di sini.
+    Route::prefix('owner')->name('owner.')->middleware('role:pemilik_kucing,mitra,dokter_hewan')->group(function () {
+        Route::get('/konsultasi/{id}/ruang', [ConsultationController::class, 'room'])
+            ->where('id', UUID_PATTERN)->name('konsultasi.room');
+        Route::get('/konsultasi/{id}/pesan', [ConsultationController::class, 'messages'])
+            ->where('id', UUID_PATTERN)->name('konsultasi.messages');
+        Route::post('/konsultasi/{id}/pesan', [ConsultationController::class, 'send'])
+            ->where('id', UUID_PATTERN)->middleware('throttle:60,1')->name('konsultasi.send');
     });
 
     // MENU MITRA di sisi owner (daftar, status, dashboard, aksi booking)
@@ -340,4 +367,14 @@ Route::middleware('auth')->prefix('dokter')->name('dokter.')->group(function () 
         ->where('schedule', UUID_PATTERN)->middleware('throttle:30,1')->name('schedules.destroy');
 
     Route::post('/klinik/ganti', [DokterController::class, 'switchKlinik'])->name('klinik.switch');
+});
+
+// KONSULTASI ONLINE: aksi dokter (terima / tolak).
+// Nama route sengaja "vet.konsultasi.*" karena dipakai di view owner/konsultasi/room.blade.php.
+// Kepemilikan dicek di ConsultationController (vet_id = user login).
+Route::middleware('auth')->prefix('dokter')->name('vet.')->group(function () {
+    Route::post('/konsultasi/{id}/terima', [ConsultationController::class, 'accept'])
+        ->where('id', UUID_PATTERN)->name('konsultasi.accept');
+    Route::post('/konsultasi/{id}/tolak', [ConsultationController::class, 'reject'])
+        ->where('id', UUID_PATTERN)->name('konsultasi.reject');
 });
